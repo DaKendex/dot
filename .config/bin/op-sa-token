@@ -1,0 +1,48 @@
+#!/bin/bash
+# Store and retrieve the 1Password service account token used for agent sessions.
+# The only place that knows how a given OS stores the token.
+
+set -euo pipefail
+
+SERVICE="op-sa-agents"
+TOKEN_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/op/sa-token"
+
+usage() {
+  echo "Usage: op-sa-token get | set (token on stdin) | delete" >&2
+  exit 2
+}
+
+get_token() {
+  case "$(uname -s)" in
+    Darwin) security find-generic-password -a "$USER" -s "$SERVICE" -w 2>/dev/null ;;
+    *) [[ -r "$TOKEN_FILE" ]] && cat "$TOKEN_FILE" ;;
+  esac
+}
+
+set_token() {
+  local token
+  IFS= read -r token
+  [[ -n "$token" ]] || { echo "op-sa-token: empty token on stdin" >&2; exit 1; }
+  case "$(uname -s)" in
+    # security -i reads the command from stdin so the token never shows up in argv
+    Darwin) printf 'add-generic-password -U -a "%s" -s "%s" -w "%s"\n' "$USER" "$SERVICE" "$token" | security -i >/dev/null ;;
+    *)
+      mkdir -p "$(dirname "$TOKEN_FILE")"
+      (umask 077 && printf '%s\n' "$token" >"$TOKEN_FILE")
+      ;;
+  esac
+}
+
+delete_token() {
+  case "$(uname -s)" in
+    Darwin) security delete-generic-password -a "$USER" -s "$SERVICE" >/dev/null 2>&1 || true ;;
+    *) rm -f "$TOKEN_FILE" ;;
+  esac
+}
+
+case "${1:-}" in
+  get) get_token ;;
+  set) set_token ;;
+  delete) delete_token ;;
+  *) usage ;;
+esac

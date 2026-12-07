@@ -97,6 +97,81 @@ stow .
 - `open-github`: Open current repository in GitHub from tmux
 - `motd`: Display message of the day banner
 - `dadjoke`: Fetch random dad jokes (Go implementation)
+- `agent-bootstrap`: Prompt-free secrets and GitHub access for agent sessions (see below)
+- `op-sa-token`: Store/read the agent 1Password service account token (Keychain on macOS)
+
+## Agent Secrets
+
+Remote and unattended AI sessions can't answer 1Password's Touch ID prompts, so `op run`, SSH
+pushes through the 1Password agent, and `op-ssh-sign` commit signing all stall. `agent-bootstrap`
+sets up each machine so agents work without prompts, while 1Password stays the single source of
+truth.
+
+```bash
+agent-bootstrap --dry-run   # preview
+agent-bootstrap             # one 1Password unlock, then done
+agent-bootstrap --rotate    # new service account token (every 90 days)
+```
+
+What it sets up (safe to re-run, every step checks state first):
+
+- **`agents` vault + read-only service account** per machine (`agents-<host>-<date>`, 90-day
+  expiry). The token lives in the macOS Keychain via `op-sa-token`.
+- **GitHub auth key** `~/.ssh/id_ed25519_github`, pinned for `github.com` in `~/.ssh/config` with
+  `IdentityAgent none` so git never asks the 1Password agent.
+- **GitHub signing key** `~/.ssh/id_ed25519_signing`, set machine-wide in `~/.gitconfig` in place
+  of `op-ssh-sign`.
+- **`gh` login** from `op://agents/github-agent/token`, only if `gh` isn't already authenticated.
+
+Prerequisite: `gh` needs `admin:public_key` and `admin:ssh_signing_key` to register keys
+(`gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key`).
+
+### Using secrets
+
+Commit a `.env.op` with references, never values, then run commands through `opa`:
+
+```bash
+# .env.op
+GITHUB_TOKEN=op://agents/github-agent/token
+```
+
+```bash
+opa terraform plan
+```
+
+`opa` sets the service account token for that one process only, so plain `op` in your shell keeps
+using your personal account. Set `OP_ENV_FILE` to use a different file.
+
+### What goes where
+
+The `agents` vault holds only credentials minted for agents. Never copy a secret into it from
+another vault; mint a separate, lower-privilege credential instead so it can be revoked on its own.
+
+Ask: *if this leaked from an agent's machine, could it change or destroy something?*
+
+| Vault | Holds | Read by |
+|---|---|---|
+| `Homelab` / `Private` | Roots, bootstrap secrets, anything that mints credentials | You, with a prompt |
+| `CI` | Infra-mutating credentials (Terraform provider tokens, state keys) | CI pipelines only |
+| `agents` | Read-only or narrow keys minted for agents | Per-machine service account |
+
+Infrastructure changes go through PRs and CI, not local agent credentials.
+
+### Why not...
+
+- **Forwarding the 1Password SSH agent:** still needs approval on the desktop, which remote
+  sessions can't give.
+- **Doppler / Infisical:** good tools, but they'd replace 1Password as the source of truth.
+- **A service account on existing vaults:** 1Password blocks Personal/Private, and shared vaults
+  hold roots that agents shouldn't read.
+
+### Tradeoffs
+
+The SSH keys have no passphrase, so a compromised user account on that machine can push and sign
+as you. Scope is limited by per-machine keys you can revoke on GitHub (titled `<host>
+authentication` / `<host> signing`), and by the read-only, single-vault, expiring service account.
+Rotation is manual: `--rotate`, then revoke the old service account in 1Password (Developer >
+Service Accounts).
 
 ## macOS Tweaks
 

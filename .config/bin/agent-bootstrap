@@ -1,0 +1,230 @@
+#!/bin/bash
+# Set up prompt-free secrets for agent sessions on this machine.
+# Safe to re-run: every step checks current state first.
+#
+# Usage: agent-bootstrap [--dry-run] [--rotate]
+
+set -euo pipefail
+
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+VAULT="agents"
+SA_EXPIRY="90d"
+GH_TOKEN_REF="op://$VAULT/github-agent/token"
+SSH_KEY="$HOME/.ssh/id_ed25519_github"
+SIGNING_KEY="$HOME/.ssh/id_ed25519_signing"
+SSH_CONFIG="$HOME/.ssh/config"
+SSH_BLOCK_START="# >>> agent-bootstrap github >>>"
+SSH_BLOCK_END="# <<< agent-bootstrap github <<<"
+HOST="$(hostname -s)"
+
+DRY_RUN=false
+ROTATE=false
+
+print_status() { echo -e "${BLUE}==>${NC} ${BOLD}$1${NC}"; }
+print_success() { echo -e "${GREEN}✓${NC} $1"; }
+print_warning() { echo -e "${YELLOW}!${NC} $1"; }
+print_error() { echo -e "${RED}✗${NC} $1" >&2; }
+
+usage() {
+  echo "Usage: agent-bootstrap [--dry-run] [--rotate]"
+  echo "  --dry-run  show what would change without changing anything"
+  echo "  --rotate   create a new service account token and replace the stored one"
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dry-run) DRY_RUN=true ;;
+      --rotate) ROTATE=true ;;
+      -h | --help) usage; exit 0 ;;
+      *) usage; exit 2 ;;
+    esac
+    shift
+  done
+}
+
+# Runs a mutating command, or just prints it in dry-run mode.
+run() {
+  if $DRY_RUN; then
+    echo "  [dry-run] $*" >&2
+  else
+    "$@"
+  fi
+}
+
+# Personal-account op: never let a stored service account token hijack these calls.
+op_personal() { env -u OP_SERVICE_ACCOUNT_TOKEN op "$@"; }
+op_agent() { OP_SERVICE_ACCOUNT_TOKEN="$(op-sa-token get)" op "$@"; }
+
+require_tools() {
+  local missing=()
+  for tool in op gh ssh-keygen op-sa-token; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+  done
+  if ((${#missing[@]})); then
+    print_error "Missing tools: ${missing[*]} (run brew bundle and stow first)"
+    exit 1
+  fi
+}
+
+ensure_personal_session() {
+  print_status "Checking 1Password personal session (may prompt once)..."
+  if ! op_personal whoami >/dev/null 2>&1; then
+    op_personal signin >/dev/null
+  fi
+  print_success "Signed in as $(op_personal whoami --format json | sed -n 's/.*"email": *"\([^"]*\)".*/\1/p')"
+}
+
+ensure_vault() {
+  print_status "Ensuring vault '$VAULT' exists..."
+  if op_personal vault get "$VAULT" >/dev/null 2>&1; then
+    print_success "Vault '$VAULT' exists"
+  else
+    run op_personal vault create "$VAULT" >/dev/null
+    print_success "Created vault '$VAULT'"
+  fi
+}
+
+stored_token_works() {
+  [[ -n "$(op-sa-token get || true)" ]] && op_agent whoami >/dev/null 2>&1
+}
+
+ensure_service_account() {
+  print_status "Ensuring service account token for $HOST..."
+  if ! $ROTATE && stored_token_works; then
+    print_success "Stored token is valid"
+    return
+  fi
+
+  local name
+  name="agents-$HOST-$(date +%Y%m%d)"
+  if $DRY_RUN; then
+    echo "  [dry-run] op service-account create $name --vault $VAULT:read_items --expires-in $SA_EXPIRY"
+    return
+  fi
+
+  op_personal service-account create "$name" \
+    --vault "$VAULT:read_items" \
+    --expires-in "$SA_EXPIRY" \
+    --raw | op-sa-token set
+  print_success "Created service account '$name' (expires in $SA_EXPIRY)"
+  if $ROTATE; then
+    print_warning "Revoke the previous agents-$HOST-* service account in 1Password (Developer > Service Accounts)"
+  fi
+}
+
+ensure_github_key() {
+  local key="$1" type="$2"
+  print_status "Ensuring GitHub $type key for $HOST..."
+  if [[ -f "$key" ]]; then
+    print_success "Key exists: $key"
+  else
+    run ssh-keygen -t ed25519 -N "" -C "$USER@$HOST github-$type" -f "$key" >/dev/null
+    print_success "Generated $key"
+  fi
+
+  local key_body=""
+  [[ -f "$key.pub" ]] && key_body="$(cut -d' ' -f2 "$key.pub")"
+  if [[ -n "$key_body" ]] && gh ssh-key list 2>/dev/null | grep -qF "$key_body"; then
+    print_success "Key registered on GitHub"
+  else
+    run gh ssh-key add "$key.pub" --title "$HOST $type" --type "$type"
+    print_success "Registered $type key on GitHub"
+  fi
+}
+
+# Replaces op-ssh-sign so commits sign without a 1Password prompt.
+ensure_git_signing() {
+  print_status "Ensuring git signs commits with $SIGNING_KEY..."
+  if [[ "$(git config --global user.signingkey || true)" == "$SIGNING_KEY.pub" ]] &&
+    [[ -z "$(git config --global gpg.ssh.program || true)" ]]; then
+    print_success "Git signing already uses the local key"
+    return
+  fi
+  run git config --global gpg.format ssh
+  run git config --global user.signingkey "$SIGNING_KEY.pub"
+  run git config --global commit.gpgsign true
+  run git config --global tag.gpgsign true
+  if git config --global gpg.ssh.program >/dev/null; then
+    run git config --global --unset gpg.ssh.program
+  fi
+  print_success "Git signing switched to the local key"
+}
+
+# Prepended so it wins over any later github.com or Host * entries (ssh uses first match).
+ensure_ssh_config() {
+  print_status "Ensuring ~/.ssh/config uses the local key for github.com..."
+  if grep -qF "$SSH_BLOCK_START" "$SSH_CONFIG" 2>/dev/null; then
+    print_success "Managed github.com block present"
+    return
+  fi
+
+  local block
+  block="$SSH_BLOCK_START
+Host github.com
+  HostName github.com
+  User git
+  IdentityFile $SSH_KEY
+  IdentitiesOnly yes
+  IdentityAgent none
+$SSH_BLOCK_END
+"
+  if $DRY_RUN; then
+    echo "  [dry-run] prepend managed github.com block to $SSH_CONFIG"
+  else
+    mkdir -p "$(dirname "$SSH_CONFIG")"
+    touch "$SSH_CONFIG"
+    { printf '%s\n' "$block"; cat "$SSH_CONFIG"; } >"$SSH_CONFIG.tmp"
+    chmod 600 "$SSH_CONFIG.tmp"
+    mv "$SSH_CONFIG.tmp" "$SSH_CONFIG"
+    print_success "Prepended managed github.com block"
+  fi
+
+  if grep -v -F "$SSH_BLOCK_START" "$SSH_CONFIG" | grep -qE '^Host github\.com'; then
+    print_warning "An older 'Host github.com' block still exists in $SSH_CONFIG; its IdentityFile lines also apply. Remove it once the new key works."
+  fi
+}
+
+ensure_gh_auth() {
+  print_status "Ensuring gh is authenticated..."
+  if gh auth status >/dev/null 2>&1; then
+    print_success "gh already authenticated"
+    return
+  fi
+  if $DRY_RUN; then
+    echo "  [dry-run] op read $GH_TOKEN_REF | gh auth login --with-token"
+    return
+  fi
+  if ! op_agent read "$GH_TOKEN_REF" >/dev/null 2>&1; then
+    print_warning "No PAT at $GH_TOKEN_REF. Create a fine-grained PAT, save it as item 'github-agent' (field 'token') in vault '$VAULT', then re-run."
+    return
+  fi
+  op_agent read "$GH_TOKEN_REF" | gh auth login --with-token
+  print_success "gh authenticated with PAT from $VAULT vault"
+}
+
+main() {
+  parse_args "$@"
+  require_tools
+  $DRY_RUN && print_warning "Dry run: no changes will be made"
+
+  ensure_personal_session
+  ensure_vault
+  ensure_service_account
+  ensure_gh_auth
+  ensure_github_key "$SSH_KEY" authentication
+  ensure_ssh_config
+  ensure_github_key "$SIGNING_KEY" signing
+  ensure_git_signing
+
+  echo ""
+  print_success "Done. Run secrets-backed commands with: opa <command>"
+}
+
+main "$@"

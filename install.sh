@@ -248,6 +248,15 @@ else
   print_success "Personal profile — skipping work branch setup"
 fi
 
+# Agent secrets (1Password service account, GitHub key)
+if [[ "$MACHINE_PROFILE" == "personal" ]]; then
+  echo ""
+  read -rp "Set up agent secrets (1Password service account, GitHub SSH + signing keys)? [y/N]: " SETUP_AGENT
+  if [[ "$SETUP_AGENT" =~ ^[Yy]$ ]]; then
+    "$HOME/.config/bin/agent-bootstrap" || print_warning "agent-bootstrap failed - re-run it manually later"
+  fi
+fi
+
 # brew auto update
 print_status "Setting up Homebrew auto-update..."
 if brew autoupdate start --upgrade &>/dev/null; then
