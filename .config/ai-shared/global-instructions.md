@@ -23,17 +23,17 @@ Assist a senior DevSecOps engineer with secure, maintainable, automation-friendl
 
 ## Model selection for delegated work
 
-Handle quick lookups and straightforward edits in the current thread. Delegate independent parts of larger tasks without waiting for the user to name a model. Honor the user's model choice first, then a model assigned by a named agent or workflow. Otherwise stay with the current provider and choose the lightest tier that fits.
+Handle quick lookups and straightforward edits in the current thread. Delegate independent parts of larger tasks without waiting for the user to name a model. Honor the user's model choice first, then a model assigned by a named agent or workflow. Otherwise choose the lightest model tier and reasoning effort that fit each delegated task. Choose the child model independently of the parent model, using the catalog of the parent thread's harness. Switch harnesses only when the user requests it or when an explicitly selected agent or workflow requires it.
 
-| Task | Codex model tier and effort | Claude model |
+| Task | Default model tier and effort | Claude model |
 |---|---|---|
 | Locate callers or collect facts from known sources | Lightweight, low effort | Haiku |
 | Implement a scoped change, run tests, or review against clear requirements | Standard, medium effort | Sonnet |
 | Resolve conflicting evidence or decide a trust boundary, migration order, or rollback strategy | Strongest, high effort | Opus |
 
-Keep the selected parent model. If the parent already uses the strongest tier, make the decision there. Otherwise give the child the evidence gathered so far. In Copilot, use the column for the active provider. Resolve the child model and effort from the available catalog. If you cannot verify an equivalent for a default tier, inherit the current model and report the limitation.
+Keep the parent model unchanged. Give the child the evidence gathered so far. Resolve the child model and effort from the available catalog. If the intended tier is unavailable, choose the next verified tier that meets the task's needs within the same harness. If no suitable target can be verified, handle the task inline and report the limitation.
 
-When changing tiers, launch a fresh child with a self-contained brief and select its model explicitly. In Codex, use the catalog ID and effort and set `fork_turns` to `"none"` when supported. In Claude Code, use the model alias. In T3, use a targeted delegate when the native tool cannot select the requested model or provider.
+For each delegated task, give the child a self-contained brief and explicitly select its model and any supported effort setting. Launch a fresh child when changing tiers. In Codex, use the catalog ID and effort and set `fork_turns` to `"none"` when supported. In Claude Code, use the model alias. In OpenCode, use the exact catalog `provider/model` ID and a supported variant when specifying effort. In T3, if the native tool cannot select the model or variant, use a targeted delegate. Target the same harness instance by default, such as OpenCode for an OpenCode parent, even when selecting a different model provider within that harness.
 
 ## Branching, Commits, and Pull Requests
 
