@@ -1,14 +1,97 @@
 #!/usr/bin/env bash
-# Combines claude/codex/copilot-agent-rows for ai-session-manager.
+# Combines claude/codex/copilot-agent-rows for ai-session-manager, grouped by
+# project the way a thread sidebar is: one block of rows per repo.
 # A separate script (rather than inlining this pipeline in ai-session-manager
 # itself) so fzf's --bind reload()/execute() strings stay one word, not a
 # quoted sub-pipeline -- same reason sesh's own picker shells out to itself.
 #
 # Usage: ai-agent-rows [claude|codex|copilot]  -- omit for all, merged and sorted.
+#
+# The group is the pane's tmux session name up to the first "/", because sesh
+# names worktree sessions `repo/branch`; the rest is the thread, shown right
+# after the repo so it stays inside a narrow list pane, ahead of the producer's
+# status and title. A session with no "/" (Dotfiles, Obsidian) is its own group,
+# and its thread falls back to the last two segments of the pane's cwd so the
+# row still says where it is.
+#
+# Groups are ordered by their most urgent row, so needs-you work still floats
+# up, just as a block. The group key drops the recency digits of the
+# producers' sortkey (rank and frecency only), then ties on the name: with
+# recency in it, worktrees zoxide has not scored yet would trade places as a
+# whole group on every 3s reload. Rows inside a group keep the full sortkey.
+#
+# The first row of a group shows the repo bright and the rest dim, rather than
+# a separate header row: fzf has no unselectable rows, so a header would be a
+# dead stop for the cursor, and blanking the repeats would drop them from the
+# search. ai-session-manager runs fzf with --no-sort so a query keeps blocks
+# together.
+#
+#   Row: sortkey \t pane_id \t pid \t display  -- same contract as the
+#   producers. sortkey becomes the output position, so it still sorts right.
 
 case "${1:-}" in
-  claude)  claude-agent-rows ;;
-  codex)   codex-agent-rows ;;
-  copilot) copilot-agent-rows ;;
-  *)       { claude-agent-rows; codex-agent-rows; copilot-agent-rows; } | sort -t$'\t' -k1,1n ;;
+  claude)  producers=(claude-agent-rows) ;;
+  codex)   producers=(codex-agent-rows) ;;
+  copilot) producers=(copilot-agent-rows) ;;
+  *)       producers=(claude-agent-rows codex-agent-rows copilot-agent-rows) ;;
 esac
+
+rows=$(for producer in "${producers[@]}"; do "$producer"; done)
+[[ -n "$rows" ]] || exit 0
+
+# An ungrouped list beats an empty picker if the session lookup fails.
+panes=$(tmux list-panes -a -F $'#{pane_id}\t#{session_name}\t#{pane_current_path}' 2>/dev/null)
+if [[ -z "$panes" ]]; then
+  printf '%s\n' "$rows" | sort -t$'\t' -k1,1n
+  exit 0
+fi
+
+# Tag, group, sort, render. The sort runs under LC_ALL=C so the group-name
+# tiebreak is byte order whatever the locale.
+{
+  printf '%s\n' "$panes" | sed $'s/^/S\t/'
+  printf '%s\n' "$rows" | sed $'s/^/R\t/'
+} | awk -F'\t' '
+  $1 == "S" {
+    session = $3
+    slash = index(session, "/")
+    if (slash > 0) {
+      group[$2] = substr(session, 1, slash - 1)
+      thread[$2] = substr(session, slash + 1)
+    } else {
+      group[$2] = session
+      n = split($4, parts, "/")
+      thread[$2] = (n > 1) ? parts[n - 1] "/" parts[n] : parts[n]
+    }
+    next
+  }
+
+  $1 == "R" {
+    if (!($3 in group)) next   # pane closed since the producer listed it
+    count++
+    key[count] = $2; pane[count] = $3; pid[count] = $4; display[count] = $5
+    g = group[$3]
+    gkey = int($2 / 10000000000)
+    if (!(g in best) || gkey < best[g]) best[g] = gkey
+  }
+
+  END {
+    for (i = 1; i <= count; i++) {
+      g = group[pane[i]]
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", best[g], g, key[i], pane[i], pid[i], display[i], thread[pane[i]]
+    }
+  }
+' | LC_ALL=C sort -t$'\t' -k1,1n -k2,2 -k3,3n | awk -F'\t' '
+  {
+    group[NR] = $2; pane[NR] = $4; pid[NR] = $5; display[NR] = $6; thread[NR] = $7
+    if (length($2) > width) width = length($2)
+    if (length($7) > threadw) threadw = length($7)
+  }
+
+  END {
+    for (i = 1; i <= NR; i++) {
+      style = (group[i] == group[i - 1]) ? "\033[90m" : "\033[1;34m"
+      printf "%d\t%s\t%s\t%s%-*s\033[0m  %-*s  %s\n", i, pane[i], pid[i], style, width, group[i], threadw, thread[i], display[i]
+    }
+  }
+'

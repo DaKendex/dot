@@ -4,8 +4,13 @@
 
 # --track --id-nth 2 keys rows by pane id so the periodic reload leaves the
 # cursor where it was rather than snapping back to the top.
+# --no-sort keeps ai-agent-rows' per-repo blocks together while a query is
+# typed; fzf's score sort would interleave them.
+# The preview drops below the list when a side preview would be under 120
+# columns: beside it, the list gets ~45% of the popup, too narrow for
+# repo + thread + status on a laptop-width client.
 sel=$(ai-agent-rows | fzf-tmux -p 90%,70% --ansi --delimiter '\t' --with-nth 4 \
-  --track --id-nth 2 \
+  --no-sort --track --id-nth 2 \
   --border-label ' ai sessions ' --prompt '✳  ' \
   --header '  enter: jump   ^d: kill   ^a: all   ^c: claude   ^o: codex   ^g: copilot   esc/q: cancel' \
   --bind 'esc:abort,q:abort' \
@@ -15,7 +20,7 @@ sel=$(ai-agent-rows | fzf-tmux -p 90%,70% --ansi --delimiter '\t' --with-nth 4 \
   --bind 'ctrl-o:change-prompt(codex  )+reload(ai-agent-rows codex)' \
   --bind 'ctrl-g:change-prompt(copilot  )+reload(ai-agent-rows copilot)' \
   --bind 'ctrl-d:execute-silent(kill {3})+reload(ai-agent-rows)' \
-  --preview-window 'right:55%,follow' \
+  --preview-window 'right:55%,follow,<120(down:50%,follow)' \
   --preview 'tmux capture-pane -ept {2}')
 
 if [[ -n "$sel" ]]; then

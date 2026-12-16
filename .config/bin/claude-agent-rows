@@ -15,8 +15,9 @@
 #   sortkey/pane_id/pid are hidden from the display via fzf's --with-nth.
 #   pid is the claude process living in that pane, used by
 #   ai-session-manager's kill bind. display is one pre-padded
-#   string (spaces, not tabs) so title/location line up in
-#   fixed columns regardless of length -- fzf's --with-nth rejoins fields
+#   string (spaces, not tabs) so the title lines up in a fixed
+#   column regardless of length (ai-agent-rows appends the location)
+#   -- fzf's --with-nth rejoins fields
 #   using the field delimiter itself, and a raw tab there just lands wherever
 #   the terminal's next 8-column tab stop happens to be.
 #
@@ -75,7 +76,7 @@ rows="$(printf '%s' "$agents" \
     awk '{ pid = $1; tt = $2; $1 = $2 = ""; sub(/^ +/, ""); print "P\t" pid "\t" tt "\t" $0 }'
   tmux list-panes -a -F $'T\t#{pane_tty}\t#{pane_id}\t#{pane_title}\t#{window_activity}' 2>/dev/null
   printf '%s\n' "$rows" | sed $'s/^/A\t/'
-} | awk -F'\t' -v dirlen=2 -v titlew=32 '
+} | awk -F'\t' -v titlew=32 '
   function rank_of(status) {
     if (status == "waiting" || status == "blocked") return 0  # needs input
     if (status == "idle")                           return 1  # done, your turn
@@ -170,11 +171,6 @@ rows="$(printf '%s' "$agents" \
       else if (rank == 3) { color = "\033[31m"; label = "working" }                                     # red
       else                { color = "\033[90m"; label = "?" }                                           # grey
 
-      # short path: last N segments only, same idea as sesh dir_length=2
-      n = split(cwd, parts, "/")
-      short = parts[n]
-      for (i = 1; i < dirlen && n - i >= 1; i++) short = parts[n - i] "/" short
-
       title = ttl[tty]
       if (length(title) > titlew) title = substr(title, 1, titlew - 1) "…"
 
@@ -186,7 +182,7 @@ rows="$(printf '%s' "$agents" \
       # against every font -- renders as tofu if the terminal font lacks it.
       logo = "\xee\xb2\x82"
 
-      display = sprintf("%s %s●\033[0m %-7s %s%-*s %s", logo, color, label, badge, titlew, title, short)
+      display = sprintf("%s %s●\033[0m %-7s %s%-*s", logo, color, label, badge, titlew, title)
 
       sortkey = rank * 1000000000000000 + invfrec(cwd) * 10000000000 + (9999999999 - act[tty])
 
