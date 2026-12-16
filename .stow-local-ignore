@@ -7,6 +7,9 @@ Library
 .gitconfig
 .gitignore
 README.md
+# Repository instructions must not become home-wide agent instructions.
+^/AGENTS\.md$
+^/CLAUDE\.md$
 /.aws/config
 
 # Default config
