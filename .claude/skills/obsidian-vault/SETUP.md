@@ -578,6 +578,15 @@ repos, sessions, and time.
   pending instead of skipping it silently.
 ```
 
+Keep universal policy and the shared-memory contract in one shared global file per machine;
+load it once per agent. Keep detailed vault conventions in `$VAULT/AGENTS.md` and load them
+before edits rather than duplicating them globally. For missing context, consult the index and
+relevant MOCs, then search targeted notes; unrelated questions need no implementation-plan reads.
+Keep repo-specific instructions at that repo's root, not in home-level `AGENTS.md` or `CLAUDE.md`.
+If dotfiles are deployed with Stow, exclude those root instruction files from home deployment.
+Verify deployed shared instructions resolve to the tracked source rather than a stale copy.
+Update this runbook when the shared-memory contract changes; keep public examples generic.
+
 Keep work and personal vaults on separate machines or separate `$VAULT` paths. Point each
 machine's global instructions at exactly one vault so work notes never land in a personal vault.
 
