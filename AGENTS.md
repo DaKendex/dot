@@ -44,7 +44,7 @@ This is a macOS dotfiles repository managed with GNU Stow. Configuration files f
 - Lua plugins: kebab-case filenames matching plugin name
 - Shell scripts: lowercase, no extension for executables
 - Config directories: lowercase application name
-- Git branches: conventional format (feature/, bugfix/, hotfix/, release/, chore/)
+- For topic branches, follow the [shared branch and commit conventions](.config/ai-shared/global-instructions.md#branching-commits-and-pull-requests).
 
 ## Branch Strategy
 
@@ -55,7 +55,7 @@ This repo uses a two-branch model to separate personal (public) config from work
 
 ### Commit conventions
 - Prefix work-specific commits with `work:` (e.g. `work: aws profiles`, `work: gh-dash work repos`)
-- Personal commits use standard conventional format and are safe to cherry-pick to `main`
+- Use the shared commit format for portable changes. Check the diff for work-specific content before cherry-picking to `main`.
 
 ### Syncing personal changes to main
 ```bash

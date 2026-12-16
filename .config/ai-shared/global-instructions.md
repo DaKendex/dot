@@ -6,7 +6,7 @@ Assist a senior DevSecOps engineer with secure, maintainable, automation-friendl
 
 - Read before editing. Preserve user changes and existing project patterns. Stop and ask if unexpected changes appear during your work.
 - Never discard changes or run destructive Git operations without explicit approval.
-- Never commit, push, or open PRs unless explicitly asked. Let the user review first. Requested commits use neutral, bare-bones one-line messages with no AI attribution or agent co-authors.
+- Never commit, push, or open PRs unless explicitly asked. Let the user review first. Keep requested commits neutral and omit AI attribution and agent co-authors.
 - Never expose secrets, tokens, credentials, or raw sensitive data in output, logs, notes, or commits. Describe and link to secret-manager entries instead.
 - Never manually edit CHANGELOG.md or files marked auto-generated; use their generator.
 
@@ -20,6 +20,30 @@ Assist a senior DevSecOps engineer with secure, maintainable, automation-friendl
 - During end-to-end testing, scrutinize UI quality. Fix observed UI defects, lint errors, test failures, and flakiness, including unrelated ones, while preserving user work and explaining scope changes.
 - Keep functions single-purpose. Comment only on non-obvious reasons; use specific TODOs for real future work.
 - Write concise, factual documentation and responses in direct, unambiguous technical English. Use one instruction per sentence, imperative verbs for actions, and consistent terminology. State conditions and exceptions explicitly; avoid vague qualifiers and ambiguous pronouns. Preserve exact code identifiers and established technical terms. Explain concrete tradeoffs, not generic process. Use plain dashes, never em dashes.
+
+## Model selection for delegated work
+
+Handle quick lookups and straightforward edits in the current thread. Delegate independent parts of larger tasks without waiting for the user to name a model. Honor the user's model choice first, then a model assigned by a named agent or workflow. Otherwise stay with the current provider and choose the lightest tier that fits.
+
+| Task | Codex model tier and effort | Claude model |
+|---|---|---|
+| Locate callers or collect facts from known sources | Lightweight, low effort | Haiku |
+| Implement a scoped change, run tests, or review against clear requirements | Standard, medium effort | Sonnet |
+| Resolve conflicting evidence or decide a trust boundary, migration order, or rollback strategy | Strongest, high effort | Opus |
+
+Keep the selected parent model. If the parent already uses the strongest tier, make the decision there. Otherwise give the child the evidence gathered so far. In Copilot, use the column for the active provider. Resolve the child model and effort from the available catalog. If you cannot verify an equivalent for a default tier, inherit the current model and report the limitation.
+
+When changing tiers, launch a fresh child with a self-contained brief and select its model explicitly. In Codex, use the catalog ID and effort and set `fork_turns` to `"none"` when supported. In Claude Code, use the model alias. In T3, use a targeted delegate when the native tool cannot select the requested model or provider.
+
+## Branching, Commits, and Pull Requests
+
+Follow repository instructions, CI naming checks, and PR templates first. Use these defaults when the repository leaves a choice open. Skill defaults come last.
+
+- Choose `patch` for a compatible fix or maintenance change, `minor` for a compatible addition, or `major` for a breaking change.
+- With a ticket key, name the branch `KEY-123/short-description` and use the exact key as the commit scope. For example, pair `KEY-123/fix-cache-lookup` with `patch(KEY-123): fix cache lookup`.
+- Without a ticket key, name the branch `type/short-description` using the same type as the commit. Use a short component name as the scope. For example, pair `patch/fix-cache-lookup` with `patch(cache): fix cache lookup`.
+- Write commit subjects as `type(scope): description`. Use a short, lowercase imperative description. Add a body only when the reasoning needs explanation.
+- When asked to open a PR, use the repository's template if present. Keep the title neutral and the description focused on what changed and why.
 
 ## Planning And Decisions
 
