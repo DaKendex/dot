@@ -562,11 +562,17 @@ repos, sessions, and time.
 **Write**
 - Follow `$VAULT/AGENTS.md` for layout, frontmatter, tags, links, and the MOC sync step. Read it
   before your first vault edit in a session.
-- Mirror significant decisions into the vault topic note as a short dated entry linking back to
-  the repo, branch, or PR.
-- At milestones (started, blocked, unblocked, PR opened, merged, abandoned), append a short dated
-  status line to the relevant note. Create a root-level topic note if none exists.
-- Record outcomes and context a future reader needs, not a session transcript.
+- Proactively record durable findings, decisions and rationale, explicit user preferences,
+  milestones, blockers, and actionable open threads. Update an existing topic note when possible;
+  create a root-level topic note if needed. Use concise dated outcomes with sources, affected
+  repos, and next actions. Distinguish confirmed facts, proposals, and unresolved questions.
+- Before handing back substantive work, check whether durable knowledge or project status
+  changed. Update the notes and briefly report what was recorded or why it is pending.
+- Scheduled and unattended automations may write only to `inbox/`; interactive topic-note
+  updates follow vault guidance. Do not save transcripts, trivial exchanges, or inferred traits.
+- Keep code and contributor-facing documentation in their repos. Link to implementation sources
+  from the vault rather than duplicating them. Cross-repo coordination does not expand permission
+  to commit, push, deploy, make unrelated changes, or run destructive actions.
 
 **Constraints**
 - Assume there is no undo: local git history is not a backup. Read a note before editing it.
