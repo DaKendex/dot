@@ -95,8 +95,13 @@ path to `.gitignore` before installing the plugin.
 | `templates/` | Note templates. |
 | `.agents/skills/` | Vault-scoped skills (canonical copy). |
 | `.claude/skills/` | Symlinks into `.agents/skills/` (Claude Code only). |
+| `ledger/` | Optional. A per-effort agent work ledger kept as its own local git repo, written by its CLI. |
 
 A new subject gets a tag, not a folder. Add a folder only when the user asks for one.
+
+If you add `ledger/`: keep the tool code (and its `node_modules`) outside the vault so Obsidian
+does not index it, exclude `ledger/` from every changed-notes scan (the daily skills' `find`), and
+keep it out of tags and MOCs. Its git repo covers only the ledger, not the rest of the vault.
 
 **Verify:** `ls -d "$VAULT"/{daily,templates,.agents/skills}`.
 
@@ -208,6 +213,7 @@ Flat by design. Organization comes from tags and MOCs, not folders.
 | `inbox/YYYY-MM-DD-HHmm-<slug>.md` | Untriaged captures. |
 | `templates/` | Note templates. |
 | `.agents/skills/`, `.claude/skills/` | Skills. `.claude/skills` symlinks into `.agents/skills`. |
+| `ledger/` | Optional effort ledger: its own local git repo. Write only through its CLI. Not topic notes. Delete this row if unused. |
 
 New topic notes go at the **root**. Do not invent folders. Add a folder only when the user asks.
 
@@ -473,8 +479,8 @@ npx skills add kepano/obsidian-skills --skill obsidian-markdown --skill obsidian
   -a claude-code -a codex -y
 ```
 
-Pass one `-a` per agent from the inputs (`claude-code`, `codex`, `opencode`, ...). OpenCode and
-Codex read `.agents/skills/` directly; only Claude Code needs `.claude/skills/`. If the CLI copies
+Pass one `-a` per agent from the inputs (`claude-code`, `codex`, `opencode`, ...). OpenCode,
+Codex, and Copilot CLI read `.agents/skills/` directly; Claude Code needs `.claude/skills/`. If the CLI copies
 into `.claude/skills/` instead of symlinking, keep the canonical copy in `.agents/skills/` and
 replace the copies with links:
 
@@ -492,7 +498,27 @@ npx skills add DaKendex/dot --skill obsidian-vault -g -a claude-code -a codex -y
 
 Skip it if the user prefers per-vault only; `AGENTS.md` alone is enough. If the skill already lives
 in a dotfiles checkout, symlink it into each agent's global skills dir instead (`~/.claude/skills`
-for Claude Code and OpenCode, `~/.agents/skills` for Codex and OpenCode).
+for Claude Code and OpenCode, `~/.agents/skills` for Codex, Copilot CLI, and OpenCode).
+
+For recurring setup maintenance, keep a portable `agent-setup-sync` skill in the shared
+personal skill root and link it into any host-specific skill root that needs it. Run it after
+changing one agent's instructions, skills, or integrations; use `agent-setup-sync audit` for
+a read-only comparison. Preserve one shared workflow and any native adapters. Confirm the
+installed hosts' discovery paths, and keep credentials and permission settings native.
+
+To share `agent-setup-sync`, bundle its `SKILL.md`, `references/setup-map.md`, `README.md`,
+and `SETUP-PROMPT.md` together. The setup prompt installs the skill using the recipient's
+existing layout, then runs a read-only audit. Personal configuration and audit results stay local.
+
+Use direct links for portable skills. When a workflow names one host's tools, add a small
+adapter that reads the canonical workflow and maps those tools to the destination's capabilities.
+Resolve supporting files from the canonical skill's directory. Preserve its approval and output
+contracts, and report unavailable integrations. Named-agent adapters must also preserve enforced
+tool restrictions; leave a role pending when the destination cannot represent them.
+
+For an internal review skill intended for teammates, distribute its named folder with
+`SKILL.md` inside. Keep the workflow usable outside the author's vault, link to the current
+policy, and test the distributed copy on a synthetic case in an approved client.
 
 **Verify:** `ls "$VAULT/.agents/skills"` (or `.claude/skills` for Claude Code) shows both vault
 skills and `skills-lock.json` lists them. If installed, `ls ~/.claude/skills/obsidian-vault` (or
@@ -542,8 +568,9 @@ If the source is unreachable, implement it to this spec (single-file Python 3, s
 ## Step 8 - Agent-wide wiring
 
 Makes every agent session, in any repo, treat the vault as shared memory. Add this to the user's
-global agent instructions (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or a shared file both
-include). OpenCode can load a shared file via `"instructions": ["~/path/to/shared.md"]` in
+global agent instructions (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.copilot/copilot-instructions.md`, or a shared file they import or link to).
+OpenCode can load a shared file via `"instructions": ["~/path/to/shared.md"]` in
 `~/.config/opencode/opencode.jsonc`. Replace `$VAULT`.
 
 ```markdown
@@ -601,26 +628,33 @@ machine's global instructions at exactly one vault so work notes never land in a
 
 ## Step 9 - Integrations (optional)
 
-Skills that turn external activity into dated notes. These are user-global skills
-(`~/.claude/skills/<name>/SKILL.md`), usually kept in a dotfiles repo and symlinked in. They are
-identity- and org-specific, so treat the ones below as patterns to adapt, not files to copy blind.
+Skills that turn external activity into dated notes. Keep them in a dotfiles checkout and symlink
+them into `~/.claude/skills/` for Claude Code or `~/.agents/skills/` for Codex and Copilot CLI.
+Adapt the identity and workflow to the vault. When agents share a vault, keep one workflow and note contract, and
+give each agent instructions for its available tools and authentication.
 
 | Skill | Cadence | Does | Needs |
 |---|---|---|---|
-| `daily-start` | Morning | Seeds `daily/YYYY-MM-DD.md`: today's calendar with prep, carry-forward of open items from the last daily, overnight inbound. | Calendar MCP; GitHub/Jira/Slack MCPs if used |
+| `daily-start` | Morning | Seeds `daily/YYYY-MM-DD.md`: today's calendar with prep, carry-forward of open items from the last daily, overnight inbound, new and trending cloud-security findings. | Calendar MCP; GitHub/Jira/Slack MCPs if used; findings digest scripts if used |
 | `daily-notes` | After meetings | Extracts decisions, action items, open threads from meeting notes + activity into the same daily note; drafts a standup. | Meeting-notes source (Google Drive "Notes by Gemini", Granola, ...) |
 | `daily-wrap` | End of day | Folds the user's own scratch notes and doc comments into the daily note, routes topic material to tagged root notes, runs `obsidian-moc-sync --write`. | Vault; meeting-notes source |
-| `weekly-standup-update` | Weekly | Drafts a themed "what I did this week" into `standups/`. | GitHub/Jira/Slack MCPs |
+| `weekly-standup-update` | Weekly | Drafts a weekly update in `standups/` from the week's daily notes, delivery, and prior commitments. | GitHub, Jira, Slack, Calendar, and meeting notes in Drive or optionally Granola |
+| `wins` | Weekly + on demand | Harvests career wins from daily and weekly notes into quarterly `wins-YYYY-qN.md` notes, tags each against a generic engineering ladder, and rolls them up into review packets, resume bullets, and share-worthy stories. Ships generic; job-specific values live in a `wins-local` profile skill. | Vault; a `wins-local` profile |
 
 Supporting subagents (`~/.claude/agents/*.md`) keep raw payloads out of the main context:
 
 - `activity-collector` - runs fixed read-only GitHub/Jira/Slack searches for a day, returns one
-  line per item with links. Cheap model (Haiku), tool list restricted to the search tools.
+  line per item with links. Cheap model (Haiku), tool list restricted to the search tools, plus
+  Bash for read-only digest scripts in the morning profile: new (and newly overdue) findings from
+  the security platforms in use, grouped by rule, with a count line per source. The morning note
+  keeps each count line verbatim so the next morning can diff it.
 - `gemini-doc-extractor` - reads one meeting-notes doc by ID, checks the date matches, returns only
   decisions / actions / open threads.
 
 When adapting them:
 
+- Discover authenticated read-only connectors and use existing read-only CLIs where appropriate.
+  Report skipped Calendar and meeting-note sources and continue with the available activity.
 - Each skill has an **Identity** block (name, GitHub login, Jira project, Slack user ID, vault
   path). Replace it; never let the agent re-derive identity at runtime.
 - Keep the **shared note contract** in one skill (`daily-start`) and reference it from the others.
@@ -633,11 +667,22 @@ When adapting them:
 - Personal vault: drop GitHub/Jira/Slack, keep `daily-start` (calendar + carry-forward) and
   `daily-wrap` (fold in scratch notes). Add `ticket`/`standup` tags only if used.
 - Every write step in these skills drafts first and confirms with the user before writing.
+- A skill meant for a public repo can keep job-specific values in a companion profile skill kept
+  out of that repo (`wins` reads `wins-local`), so one generic skill serves work and personal
+  vaults.
 
 Add each installed skill to the Skills table in `AGENTS.md`.
 
-**Verify:** run `/daily-start` once; today's note exists with the contract skeleton and
-`sources:` filled.
+**Verify:** in a fresh session, check discovery and run `/daily-start` in Claude Code or
+`$daily-start` in Codex. In Copilot CLI, check `copilot skill list` and request `daily-start`
+by name. Review the draft, then confirm the write and check the note skeleton and `sources:` list.
+Report filesystem-only validation separately when native discovery cannot be checked.
+
+For the weekly workflow, invoke `/weekly-standup-update` in Claude Code or
+`$weekly-standup-update` in Codex, or request the skill by name in Copilot CLI.
+On a Monday, the default draft covers the preceding
+Monday through Friday. Its filename uses the presentation date and `week_of` uses the
+reported Monday.
 
 ## Step 10 - Vault evolution notes (optional)
 
