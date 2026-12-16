@@ -14,7 +14,7 @@
         "apiKey": "{file:~/.config/opencode/secrets/litellm-gateway-key}",
         "encoding": "none"
       },
-      // Context capped at 500k (LiteLLM reports 922k) to match OpenCode's own ChatGPT-plan cap.
+      // Role context capped at 500k to match OpenCode's own ChatGPT-plan cap.
       "models": {
         "agent": {
           "modelID": "agent",
@@ -39,6 +39,13 @@
           "name": "Fast (paid)",
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
           "limit": { "context": 500000, "output": 128000 }
+        },
+        "copilot/gpt-6.2-sol": {
+          "name": "GPT-6.2 Sol (GitHub Copilot)",
+          "package": "@opencode/ai/providers/openai-compatible/responses",
+          "settings": { "apiKey": "{file:~/.config/opencode/secrets/litellm-copilot-key}" },
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 1050000, "input": 922000, "output": 128000 }
         }
       }
     }
