@@ -285,18 +285,19 @@ brew bundle install --file=Brewfile
 
 ### Optional personal LiteLLM model
 
-`litellm/personal/gpt-6.2-sol` uses the gateway's ChatGPT-first Responses route,
-with Copilot overflow only on confirmed subscription quota exhaustion. It accepts
-text and images and supports tools. The default and direct Copilot selector stay
-unchanged. The personal route shares the existing ChatGPT account's quota.
+`litellm/personal/gpt-6.2-sol` is an opt-in selector for the companion homelab's
+ChatGPT-first Responses route. That companion route may use Copilot only for
+confirmed subscription-quota overflow; this selector does not change the default
+or direct Copilot selector. It accepts text and images and supports tools.
 
 Provision the gateway's personal workloads before selecting it. Store the
 dedicated profile virtual key at
 `~/.config/opencode/secrets/litellm-personal-key` with mode `0600`. Do not reuse
 the direct Copilot key. The model-specific endpoint is
-`https://ai.dakendex.com/personal/v1`. A missing key fails before inference; a
-503 indicates the gateway profile has not been provisioned. Quota reset recovery
-is gateway-managed. Do not activate until the gateway acceptance checks pass.
+`https://ai.dakendex.com/personal/v1`. A missing key fails before inference.
+Provisioning, quota recovery, and Copilot overflow are handled by the companion
+gateway and are not implemented by this selector. Do not activate it until the
+gateway acceptance checks pass.
 
 Run the offline standalone fixture from the repository root to verify the
 original agent route, personal URL/key override, image retention through a real
