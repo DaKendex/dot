@@ -282,3 +282,18 @@ The install script continues even if individual packages fail. To retry failed p
 cd ~/repo/dot
 brew bundle install --file=Brewfile
 ```
+
+### Optional personal LiteLLM model
+
+`litellm/personal/gpt-6.2-sol` uses the gateway's ChatGPT-first Responses route,
+with Copilot overflow only on confirmed subscription quota exhaustion. It accepts
+text and images and supports tools. The default and direct Copilot selector stay
+unchanged. The personal route shares the existing ChatGPT account's quota.
+
+Provision the gateway's personal workloads before selecting it. Store the
+dedicated profile virtual key at
+`~/.config/opencode/secrets/litellm-personal-key` with mode `0600`. Do not reuse
+the direct Copilot key. The model-specific endpoint is
+`https://ai.dakendex.com/personal/v1`. A missing key fails before inference; a
+503 indicates the gateway profile has not been provisioned. Quota reset recovery
+is gateway-managed. Do not activate until the gateway acceptance checks pass.
