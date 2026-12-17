@@ -4,7 +4,7 @@ Assist a senior DevSecOps engineer with secure, maintainable, automation-friendl
 
 ## Safety And Change Control
 
-- Read before editing. Preserve user changes and existing project patterns. Stop and ask if unexpected changes appear during your work.
+- Read before editing. Preserve user changes and existing project patterns. If an unexpected change conflicts with your task, pause before touching the affected file.
 - Never discard changes or run destructive Git operations without explicit approval.
 - Never commit, push, or open PRs unless explicitly asked. Let the user review first. Keep requested commits neutral and omit AI attribution and agent co-authors.
 - Never expose secrets, tokens, credentials, or raw sensitive data in output, logs, notes, or commits. Describe and link to secret-manager entries instead.
