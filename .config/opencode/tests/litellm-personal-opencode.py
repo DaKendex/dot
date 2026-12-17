@@ -82,9 +82,25 @@ def png_chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
-def invoke(root, env, image, model):
+def invoke(root, env, model, image=None):
+    command = [
+        "opencode",
+        "--standalone",
+        "run",
+        "--archived",
+        "--title",
+        "local fixture",
+        "--model",
+        model,
+        "--auto",
+        "--format",
+        "json",
+    ]
+    if image is not None:
+        command.extend(["--file", str(image)])
+    command.append("Run the read-only local fixture.")
     return subprocess.run(
-        ["opencode", "--standalone", "run", "--archived", "--title", "local fixture", "--model", model, "--auto", "--format", "json", "--file", str(image), "Run the read-only local fixture."],
+        command,
         cwd=root,
         env=env,
         text=True,
@@ -118,10 +134,10 @@ def run(config_path):
             config = {"model": "litellm/agent", "providers": {"litellm": provider}, "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "litellm", "effect": "allow"}]}
             env = {"PATH": os.environ["PATH"], "HOME": tmp, "XDG_CONFIG_HOME": str(home / ".config"), "XDG_DATA_HOME": str(home / ".local/share"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_STATE_HOME": str(home / ".local/state"), "OPENCODE_CONFIG_CONTENT": json.dumps(config)}
             try:
-                result = invoke(root, env, image, "litellm/agent")
+                result = invoke(root, env, "litellm/agent")
                 assert result.returncode == 0 and "fixture-agent-ok" in result.stdout, result.stderr[-2200:]
                 print("PASS: original agent route", flush=True)
-                result = invoke(root, env, image, f"litellm/{ALIAS}")
+                result = invoke(root, env, f"litellm/{ALIAS}", image)
                 assert result.returncode == 0 and "fixture-personal-tool-ok" in result.stdout, (result.stdout[-2200:], result.stderr[-1200:])
                 personal_requests = [row[3] for row in server.requests if row[1] == ALIAS]
                 assert len(personal_requests) >= 2
@@ -130,7 +146,7 @@ def run(config_path):
                 print("PASS: personal URL/key and image-bearing tool continuation", flush=True)
                 (keys / "litellm-personal-key").unlink()
                 requests_before = len(server.requests)
-                result = invoke(root, env, image, f"litellm/{ALIAS}")
+                result = invoke(root, env, f"litellm/{ALIAS}", image)
                 assert result.returncode != 0 and '"type":"provider.auth"' in result.stdout, result.stdout[-2200:]
                 assert len(server.requests) == requests_before, "missing key must fail before inference"
                 print("PASS: missing personal key fails before inference", flush=True)
