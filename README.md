@@ -297,3 +297,14 @@ the direct Copilot key. The model-specific endpoint is
 `https://ai.dakendex.com/personal/v1`. A missing key fails before inference; a
 503 indicates the gateway profile has not been provisioned. Quota reset recovery
 is gateway-managed. Do not activate until the gateway acceptance checks pass.
+
+Run the offline standalone fixture from the repository root to verify the
+original agent route, personal URL/key override, image retention through a real
+read-tool continuation, and missing-key refusal without provider credentials:
+
+```bash
+python3 .config/opencode/tests/litellm-personal-opencode.py .config/opencode/opencode.jsonc
+```
+
+The fixture uses a temporary home and loopback server. It does not verify live
+gateway provisioning or provider acceptance.
