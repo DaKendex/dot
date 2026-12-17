@@ -40,6 +40,18 @@
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
           "limit": { "context": 500000, "output": 128000 }
         },
+        "personal/gpt-6.2-sol": {
+          "name": "GPT-6.2 Sol (ChatGPT, Copilot overflow)",
+          "package": "@opencode/ai/providers/openai-compatible/responses",
+          "settings": {
+            "baseURL": "https://ai.dakendex.com/personal/v1",
+            "apiKey": "{file:~/.config/opencode/secrets/litellm-personal-key}"
+          },
+          "body": { "store": false },
+          "compatibility": { "supportsPromptCacheKey": false, "supportsEffortUpdates": false },
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 500000, "input": 500000, "output": 128000 }
+        },
         "copilot/gpt-6.2-sol": {
           "name": "GPT-6.2 Sol (GitHub Copilot)",
           "package": "@opencode/ai/providers/openai-compatible/responses",
