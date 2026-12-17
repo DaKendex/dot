@@ -667,9 +667,9 @@ When adapting them:
 - Personal vault: drop GitHub/Jira/Slack, keep `daily-start` (calendar + carry-forward) and
   `daily-wrap` (fold in scratch notes). Add `ticket`/`standup` tags only if used.
 - Every write step in these skills drafts first and confirms with the user before writing.
-- A skill meant for a public repo can keep job-specific values in a companion profile skill kept
-  out of that repo (`wins` reads `wins-local`), so one generic skill serves work and personal
-  vaults.
+- Stow exposes the shared `wins` skill to Claude Code and Codex. Copy the profile example from
+  `references/profile-template.md` into a private file outside the dotfiles checkout.
+  Give `wins` that profile path when you run it.
 
 Add each installed skill to the Skills table in `AGENTS.md`.
 
