@@ -79,6 +79,7 @@ brew "starship"
 brew "step"
 brew "stern"
 brew "stow"
+brew "stylua"
 brew "switchaudio-osx"
 brew "terraform", link: false
 brew "terraform-docs"
@@ -89,6 +90,7 @@ brew "tfsec"
 brew "tmux"
 brew "trash", link: true
 brew "tree"
+brew "tree-sitter-cli"
 brew "wakeonlan"
 brew "watch"
 brew "yazi", args: ["HEAD"]

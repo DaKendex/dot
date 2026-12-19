@@ -3,15 +3,27 @@ local M = {
   build = "make",
   cmd = "CodeSnap",
   keys = {
-    { "<leader>cc", "<cmd>CodeSnap<cr>", mode = "x", desc = "Save selected code snapshot into clipboard" },
+    {
+      "<leader>cc",
+      "<cmd>CodeSnap<cr>",
+      mode = "x",
+      desc = "Save selected code snapshot into clipboard",
+    },
   },
 }
 
 function M.config()
   require("codesnap").setup({
-    bg_color = "#1f2335",
-    has_breadcrumbs = true,
-    watermark = "DaKendex",
+    snapshot_config = {
+      background = {
+        stops = {
+          { position = 0, color = "#1f2335" },
+          { position = 1, color = "#1f2335" },
+        },
+      },
+      code_config = { breadcrumbs = { enable = true } },
+      watermark = { content = "DaKendex" },
+    },
   })
 end
 

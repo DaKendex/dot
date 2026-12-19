@@ -8,6 +8,9 @@ local M = {
     "nvim-telescope/telescope-ui-select.nvim",
   },
   cmd = "Telescope",
+  keys = {
+    { "<leader>gb", "<cmd>Telescope git_branches<CR>", desc = "[G]it: Telescope Git [B]ranches" },
+  },
 }
 
 function M.config()
