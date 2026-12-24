@@ -1,5 +1,6 @@
 local M = {}
 local uv = vim.uv
+local backends = require("user.agent_note.backends")
 
 local function state_dir()
   return vim.fn.stdpath("state") .. "/agent-note"
@@ -54,14 +55,18 @@ function M.read(key)
       table.concat(vim.fn.readfile(state_dir() .. "/" .. key .. ".json"), "\n")
     )
   end)
-  if
-    not ok
-    or type(binding) ~= "table"
-    or type(binding.worktree) ~= "string"
-    or type(binding.session_id) ~= "string"
-    or not binding.session_id:match("^ses[%w_-]+$")
-  then
+  if not ok or type(binding) ~= "table" or type(binding.worktree) ~= "string" then
     return nil, "Missing or invalid local binding for this task"
+  end
+  if binding.backend == nil then
+    binding.backend = "opencode"
+  end
+  local backend = backends.get(binding.backend)
+  if not backend then
+    return nil, "Unknown backend in the local agent binding"
+  end
+  if not backend.valid_id(binding.session_id) then
+    return nil, "Invalid " .. backend.label .. " session ID in the local agent binding"
   end
   return binding
 end

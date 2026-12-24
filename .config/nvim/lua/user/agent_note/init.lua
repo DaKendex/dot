@@ -1,4 +1,5 @@
 local storage = require("user.agent_note.binding")
+local backends = require("user.agent_note.backends")
 local M = {}
 local api = vim.api
 local namespace = api.nvim_create_namespace("agent_note")
@@ -73,7 +74,7 @@ local function status(state, text)
   api.nvim_buf_clear_namespace(state.buf, namespace, 0, -1)
   if marker and marker.key == state.key and marker.heading then
     api.nvim_buf_set_extmark(state.buf, namespace, marker.heading.row - 1, 0, {
-      virt_text = { { "  OpenCode: " .. text, "Comment" } },
+      virt_text = { { "  " .. state.backend_label .. ": " .. text, "Comment" } },
     })
   end
 end
@@ -159,7 +160,8 @@ local function attach(buf, key, binding, adapter)
   if attached[buf] then
     return
   end
-  local state = { buf = buf, key = key, text = "" }
+  local state =
+    { buf = buf, key = key, text = "", backend_label = backends.get(binding.backend).label }
   attached[buf] = state
   local function alive()
     return attached[buf] == state and api.nvim_buf_is_loaded(buf)
@@ -270,7 +272,7 @@ local function attach(buf, key, binding, adapter)
         return warn("No pending requests for this task")
       end
       vim.ui.select(snapshot.requests, {
-        prompt = "OpenCode requests",
+        prompt = state.backend_label .. " requests",
         format_item = function(req)
           local detail = req.detail
           return req.kind == "question" and detail.title
@@ -348,7 +350,6 @@ function M.open(buf, adapter)
   if not path then
     return warn(err)
   end
-  adapter = adapter or require("user.agent_note.opencode").new()
   local note = sections(buf)
   if #note.keys > 0 then
     local marker = note.keys[1]
@@ -363,7 +364,16 @@ function M.open(buf, adapter)
     if root ~= binding.worktree then
       return warn(root_error or "The bound Git worktree changed")
     end
-    return attach(buf, marker.key, binding, adapter)
+    local selected, adapter_error
+    if adapter then
+      selected = adapter
+    else
+      selected, adapter_error = backends.open(backends.get(binding.backend))
+    end
+    if not selected then
+      return warn(adapter_error)
+    end
+    return attach(buf, marker.key, binding, selected)
   end
   local heading = heading_at(note, api.nvim_win_get_cursor(0)[1])
   if not heading or vim.bo[buf].modified then
@@ -375,47 +385,85 @@ function M.open(buf, adapter)
       and api.nvim_buf_get_changedtick(buf) == tick
       and storage.note_path(buf) == path
   end
-  opening[buf] = true
-  vim.ui.input({ prompt = "Git worktree root: ", completion = "dir" }, function(choice)
-    if not choice or choice == "" or not unchanged() then
+  local function create(backend)
+    if not backend then
       opening[buf] = nil
       return
     end
-    local root, worktree_error = storage.worktree(choice)
-    if not root then
-      opening[buf] = nil
-      return warn(worktree_error)
+    local selected, adapter_error
+    if adapter then
+      selected = adapter
+    else
+      selected, adapter_error = backends.open(backend)
     end
-    adapter.create(root, function(create_error, binding)
+    if not selected then
       opening[buf] = nil
-      if create_error then
-        return warn(create_error)
+      return warn(adapter_error)
+    end
+    vim.ui.input({ prompt = "Git worktree root: ", completion = "dir" }, function(choice)
+      if not choice or choice == "" or not unchanged() then
+        opening[buf] = nil
+        return
       end
-      if not unchanged() then
-        return warn("The note changed before its binding could be saved")
+      local root, worktree_error = storage.worktree(choice)
+      if not root then
+        opening[buf] = nil
+        return warn(worktree_error)
       end
-      local key, save_error = storage.write(binding)
-      if not key then
-        return warn("Cannot save agent binding: " .. tostring(save_error))
-      end
-      api.nvim_buf_set_lines(
-        buf,
-        heading.row,
-        heading.row,
-        false,
-        { "<!-- agent-note: " .. key .. " -->" }
-      )
-      local saved, write_error = pcall(api.nvim_buf_call, buf, function()
-        vim.cmd.update()
-      end)
-      if not saved or vim.bo[buf].modified then
-        return warn(
-          "Save the note before continuing: " .. tostring(write_error or "write did not complete")
+      selected.create(root, function(create_error, binding)
+        opening[buf] = nil
+        if create_error then
+          return warn(create_error)
+        end
+        if not unchanged() then
+          return warn("The note changed before its binding could be saved")
+        end
+        if not binding or binding.worktree ~= root or not backend.valid_id(binding.session_id) then
+          return warn(backend.label .. " returned an invalid task binding")
+        end
+        binding.backend = backend.id
+        local key, save_error = storage.write(binding)
+        if not key then
+          return warn("Cannot save agent binding: " .. tostring(save_error))
+        end
+        api.nvim_buf_set_lines(
+          buf,
+          heading.row,
+          heading.row,
+          false,
+          { "<!-- agent-note: " .. key .. " -->" }
         )
-      end
-      attach(buf, key, binding, adapter)
+        local saved, write_error = pcall(api.nvim_buf_call, buf, function()
+          vim.cmd.update()
+        end)
+        if not saved or vim.bo[buf].modified then
+          return warn(
+            "Save the note before continuing: " .. tostring(write_error or "write did not complete")
+          )
+        end
+        attach(buf, key, binding, selected)
+      end)
     end)
-  end)
+  end
+
+  opening[buf] = true
+  if adapter then
+    return create(backends.get("opencode"))
+  end
+  local choices = backends.available()
+  if #choices == 0 then
+    opening[buf] = nil
+    return warn("No agent backend is available on PATH")
+  end
+  if #choices == 1 then
+    return create(choices[1])
+  end
+  vim.ui.select(choices, {
+    prompt = "Agent backend",
+    format_item = function(entry)
+      return entry.label
+    end,
+  }, create)
 end
 
 return M
