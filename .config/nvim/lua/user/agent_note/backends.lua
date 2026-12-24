@@ -2,6 +2,17 @@ local M = {}
 
 local entries = {
   {
+    id = "codex",
+    label = "Codex",
+    executable = "codex",
+    valid_id = function(id)
+      return require("user.agent_note.codex").valid_id(id)
+    end,
+    new = function()
+      return require("user.agent_note.codex").new()
+    end,
+  },
+  {
     id = "opencode",
     label = "OpenCode",
     executable = "opencode",
