@@ -132,6 +132,31 @@ local function question(form, done)
           accept(choice.value)
         end
       end)
+    elseif field.type == "multiselect" then
+      local options = field.options or {}
+      local labels = {}
+      for i, option in ipairs(options) do
+        labels[i] = i .. ") " .. option.label
+      end
+      local choices = prompt .. " [" .. table.concat(labels, "; ") .. "]"
+      vim.ui.input({ prompt = choices .. " Enter comma-separated numbers: " }, function(value)
+        if value == nil then
+          return
+        end
+        local selected, seen = {}, {}
+        for _, choice in ipairs(vim.split(value, ",", { plain = true })) do
+          local number = tonumber(vim.trim(choice))
+          if not number or not options[number] or seen[number] then
+            return warn("Select valid, distinct option numbers")
+          end
+          seen[number] = true
+          selected[#selected + 1] = options[number].value
+        end
+        if #selected < (field.minItems or 1) or #selected > (field.maxItems or #options) then
+          return warn("The number of selected options is outside the allowed range")
+        end
+        accept(selected)
+      end)
     elseif field.type == "boolean" then
       vim.ui.select({ "Yes", "No" }, { prompt = prompt }, function(choice)
         if choice then
@@ -192,6 +217,9 @@ local function attach(buf, key, binding, adapter)
     end)
   end
   local function connect()
+    if state.unsubscribe then
+      state.unsubscribe()
+    end
     state.unsubscribe = adapter.watch(binding, function(event)
       if not alive() then
         return
@@ -211,6 +239,7 @@ local function attach(buf, key, binding, adapter)
         vim.defer_fn(function()
           if alive() then
             connect()
+            refresh()
           end
         end, 2000)
       end
