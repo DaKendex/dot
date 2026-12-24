@@ -1,6 +1,10 @@
 -- set leader key to space
 vim.g.mapleader = " "
 
+vim.api.nvim_create_user_command("AgentNote", function()
+  require("user.agent_note").open(vim.api.nvim_get_current_buf())
+end, { desc = "Bind or reopen the OpenCode task in this scratch note" })
+
 local set = vim.keymap.set -- for conciseness
 
 ---------------------
