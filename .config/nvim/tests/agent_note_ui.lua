@@ -47,7 +47,8 @@ local fake = {
 
 local root = assert(vim.env.AGENT_NOTE_TEST_ROOT)
 local storage = require("user.agent_note.binding")
-local legacy = assert(storage.write({ session_id = "ses_fixture", worktree = worktree }))
+local legacy = assert(storage.new_key())
+assert(storage.write(legacy, { session_id = "ses_fixture", worktree = worktree }))
 assert(storage.read(legacy).backend == "opencode", "Legacy binding must resolve to OpenCode")
 local legacy_file = vim.fn.stdpath("state") .. "/agent-note/" .. legacy .. ".json"
 assert(

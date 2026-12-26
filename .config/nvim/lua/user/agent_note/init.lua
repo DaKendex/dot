@@ -439,6 +439,11 @@ function M.open(buf, adapter)
         opening[buf] = nil
         return warn(worktree_error)
       end
+      local key, key_error = storage.new_key()
+      if not key then
+        opening[buf] = nil
+        return warn("Cannot create agent task key: " .. tostring(key_error))
+      end
       selected.create(root, function(create_error, binding)
         opening[buf] = nil
         if create_error then
@@ -451,8 +456,9 @@ function M.open(buf, adapter)
           return warn(backend.label .. " returned an invalid task binding")
         end
         binding.backend = backend.id
-        local key, save_error = storage.write(binding)
-        if not key then
+        binding.note = path
+        local saved_binding, save_error = storage.write(key, binding)
+        if not saved_binding then
           return warn("Cannot save agent binding: " .. tostring(save_error))
         end
         api.nvim_buf_set_lines(

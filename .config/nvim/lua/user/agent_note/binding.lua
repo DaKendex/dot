@@ -1,10 +1,7 @@
 local M = {}
 local uv = vim.uv
 local backends = require("user.agent_note.backends")
-
-local function state_dir()
-  return vim.fn.stdpath("state") .. "/agent-note"
-end
+local files = require("user.agent_note.files")
 
 function M.note_path(buf)
   local name = vim.api.nvim_buf_get_name(buf)
@@ -47,15 +44,11 @@ function M.worktree(path)
 end
 
 function M.read(key)
-  if #key ~= 32 or not key:match("^%x+$") then
+  if not M.valid_key(key) then
     return nil, "Invalid task marker"
   end
-  local ok, binding = pcall(function()
-    return vim.json.decode(
-      table.concat(vim.fn.readfile(state_dir() .. "/" .. key .. ".json"), "\n")
-    )
-  end)
-  if not ok or type(binding) ~= "table" or type(binding.worktree) ~= "string" then
+  local binding = files.read_json(files.root() .. "/" .. key .. ".json")
+  if not binding or type(binding.worktree) ~= "string" then
     return nil, "Missing or invalid local binding for this task"
   end
   if binding.backend == nil then
@@ -71,33 +64,52 @@ function M.read(key)
   return binding
 end
 
-function M.write(binding)
+function M.valid_key(key)
+  return type(key) == "string" and #key == 32 and key:match("^%x+$") ~= nil
+end
+
+function M.new_key()
   local bytes, err = uv.random(16)
   if not bytes then
     return nil, err
   end
-  local key = (bytes:gsub(".", function(byte)
+  return (bytes:gsub(".", function(byte)
     return string.format("%02x", byte:byte())
   end))
-  local dir = state_dir()
-  vim.fn.mkdir(dir, "p", 448)
-  local fd, path = uv.fs_mkstemp(dir .. "/binding-XXXXXX")
-  if not fd then
-    return nil, path
+end
+
+function M.write(key, binding)
+  if not M.valid_key(key) then
+    return nil, "Invalid task marker"
   end
-  local text = vim.json.encode(binding)
-  local count, write_error = uv.fs_write(fd, text, 0)
-  local closed, close_error = uv.fs_close(fd)
-  if count ~= #text or not closed then
-    uv.fs_unlink(path)
-    return nil, write_error or close_error or "Incomplete binding write"
+  return files.atomic_write(files.root() .. "/" .. key .. ".json", vim.json.encode(binding))
+end
+
+local function holds_marker(path, key)
+  local ok, lines = pcall(vim.fn.readfile, path)
+  return ok and vim.tbl_contains(lines, "<!-- agent-note: " .. key .. " -->")
+end
+
+-- Distinguishes a moved note (update the recorded path) from a copy that still
+-- shares its marker with the original (refuse, or two notes drive one session).
+function M.relocate(key, note)
+  local binding, err = M.read(key)
+  if not binding then
+    return nil, err
   end
-  local renamed, rename_error = uv.fs_rename(path, dir .. "/" .. key .. ".json")
-  if not renamed then
-    uv.fs_unlink(path)
-    return nil, rename_error
+  if binding.note == note then
+    return "same"
   end
-  return key
+  if binding.note and uv.fs_stat(binding.note) and holds_marker(binding.note, key) then
+    return "copy"
+  end
+  local raw = assert(files.read_json(files.root() .. "/" .. key .. ".json"))
+  raw.note = note
+  local ok, write_error = M.write(key, raw)
+  if not ok then
+    return nil, write_error
+  end
+  return "moved"
 end
 
 return M
