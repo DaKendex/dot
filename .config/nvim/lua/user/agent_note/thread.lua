@@ -147,6 +147,20 @@ function M.show(key)
   return true
 end
 
+-- Called over RPC by agent-note-probe.lua from another Neovim.
+function M.probe(key, action)
+  if not threads[key] then
+    return nil
+  end
+  if action == "show" then
+    vim.schedule(function()
+      M.show(key)
+    end)
+  end
+  local socket = vim.env.TMUX and vim.split(vim.env.TMUX, ",", { plain = true })[1] or nil
+  return { socket = socket, pane = vim.env.TMUX_PANE }
+end
+
 function M.close_all()
   for _, t in pairs(vim.tbl_values(threads)) do
     t.close()
