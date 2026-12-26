@@ -2,7 +2,11 @@ local M = {}
 local uv = vim.uv
 
 local function ensure(dir)
-  vim.fn.mkdir(dir, "p", 448)
+  -- Another Neovim may create the same directory concurrently.
+  local ok, err = pcall(vim.fn.mkdir, dir, "p", 448)
+  if not ok and vim.fn.isdirectory(dir) ~= 1 then
+    error(err)
+  end
   uv.fs_chmod(dir, 448)
   return dir
 end

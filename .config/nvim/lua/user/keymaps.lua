@@ -1,9 +1,24 @@
 -- set leader key to space
 vim.g.mapleader = " "
 
-vim.api.nvim_create_user_command("AgentNote", function()
-  require("user.agent_note").open(vim.api.nvim_get_current_buf())
-end, { desc = "Bind or reopen the agent task in this scratch note" })
+vim.api.nvim_create_user_command("AgentNote", function(opts)
+  local agent_note = require("user.agent_note")
+  local buf = vim.api.nvim_get_current_buf()
+  if opts.fargs[1] == "resume" then
+    local ok, err = agent_note.resume(buf, opts.fargs[2] or "")
+    if not ok and err then
+      vim.notify(err, vim.log.levels.WARN, { title = "Agent note" })
+    end
+    return
+  end
+  agent_note.open(buf)
+end, {
+  nargs = "*",
+  complete = function()
+    return { "resume" }
+  end,
+  desc = "Bind or reopen the agent task in this scratch note",
+})
 
 local set = vim.keymap.set -- for conciseness
 

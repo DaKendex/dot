@@ -1,5 +1,7 @@
 local storage = require("user.agent_note.binding")
 local backends = require("user.agent_note.backends")
+local owner = require("user.agent_note.owner")
+local thread = require("user.agent_note.thread")
 local M = {}
 local api = vim.api
 local namespace = api.nvim_create_namespace("agent_note")
@@ -181,70 +183,43 @@ local function question(form, done)
   ask(1)
 end
 
-local function attach(buf, key, binding, adapter)
+local function heading_text(buf, heading)
+  local line = api.nvim_buf_get_lines(buf, heading.row - 1, heading.row, false)[1] or ""
+  return vim.trim((line:gsub("^##%s+", "")))
+end
+
+local function attach(buf, t)
   if attached[buf] then
     return
   end
-  local state =
-    { buf = buf, key = key, text = "", backend_label = backends.get(binding.backend).label }
+  local key, binding, adapter = t.key, t.binding, t.adapter
+  local state = { buf = buf, key = key, backend_label = backends.get(binding.backend).label }
   attached[buf] = state
   local function alive()
     return attached[buf] == state and api.nvim_buf_is_loaded(buf)
   end
-  local function refresh(done)
-    adapter.snapshot(binding, function(err, snapshot)
-      if not alive() then
-        return
-      end
-      if err then
-        state.snapshot = nil
-        status(state, "disconnected")
-        return warn(err)
-      end
-      state.snapshot = snapshot
-      if
-        state.message_id ~= snapshot.message_id
-        or #snapshot.reply_text >= #state.text
-        or snapshot.status ~= "running"
-      then
-        state.text, state.message_id = snapshot.reply_text, snapshot.message_id
-      end
-      status(state, snapshot.status)
-      reply_view(state, state.text, false)
-      if done then
-        done(snapshot)
-      end
-    end)
-  end
-  local function connect()
-    if state.unsubscribe then
-      state.unsubscribe()
+  local function show()
+    local note = sections(buf)
+    local marker = #note.keys == 1 and note.keys[1]
+    if marker and marker.key == key and marker.heading then
+      t.writer.update({ heading = heading_text(buf, marker.heading) })
     end
-    state.unsubscribe = adapter.watch(binding, function(event)
-      if not alive() then
-        return
-      end
-      if event.kind == "reconcile" then
-        refresh()
-      elseif event.kind == "delta" then
-        if state.message_id ~= event.message_id then
-          state.message_id, state.text = event.message_id, ""
-        end
-        state.text = state.text .. event.text
-        reply_view(state, state.text, false)
-      end
-    end, function(err)
-      if alive() then
-        warn(err)
-        vim.defer_fn(function()
-          if alive() then
-            connect()
-            refresh()
-          end
-        end, 2000)
-      end
-    end)
+    status(state, t.snapshot and t.snapshot.status or "connecting")
+    reply_view(state, t.text, false)
   end
+  local stop = t.listen(function(event)
+    if not alive() then
+      return
+    end
+    if event.kind == "error" then
+      status(state, "disconnected")
+      return warn(event.message)
+    end
+    if event.kind == "delta" then
+      return reply_view(state, t.text, false)
+    end
+    show()
+  end)
   local function send()
     if state.sending then
       return
@@ -281,22 +256,19 @@ local function attach(buf, key, binding, adapter)
         return warn(snapshot_error or "The bound task already has a turn in progress")
       end
       status(state, "sending")
-      state.text, state.message_id = "", nil
+      t.text, t.message_id = "", nil
       reply_view(state, "", true)
       adapter.send(binding, prompt, function(send_error)
-        if not alive() then
-          return
-        end
         state.sending = false
-        if send_error then
+        if send_error and alive() then
           warn(send_error .. "; check the session before sending again")
         end
-        refresh()
+        t.refresh()
       end)
     end)
   end
   local function requests()
-    refresh(function(snapshot)
+    t.refresh(function(snapshot)
       if #snapshot.requests == 0 then
         return warn("No pending requests for this task")
       end
@@ -315,16 +287,14 @@ local function attach(buf, key, binding, adapter)
           if value == nil or not alive() then
             return
           end
-          refresh(function(current)
+          t.refresh(function(current)
             for _, pending in ipairs(current.requests) do
               if pending.id == req.id and pending.kind == req.kind then
                 return adapter.reply(binding, pending, value, function(err)
-                  if alive() then
-                    if err then
-                      warn(err)
-                    end
-                    refresh()
+                  if err and alive() then
+                    warn(err)
                   end
+                  t.refresh()
                 end)
               end
             end
@@ -351,24 +321,122 @@ local function attach(buf, key, binding, adapter)
   vim.keymap.set("n", "<leader>aa", send, { buffer = buf, desc = "Send agent note prompt" })
   vim.keymap.set("n", "<leader>aq", requests, { buffer = buf, desc = "Open agent note request" })
   vim.keymap.set("n", "<leader>ar", function()
-    reply_view(state, state.text, true)
+    reply_view(state, t.text, true)
   end, { buffer = buf, desc = "Show agent note reply" })
   api.nvim_create_autocmd("BufUnload", {
     buffer = buf,
     once = true,
     callback = function()
+      -- Detach the UI only; the thread keeps observing until Neovim exits.
       attached[buf] = nil
-      if state.unsubscribe then
-        state.unsubscribe()
-      end
+      stop()
       if state.reply_buf and api.nvim_buf_is_valid(state.reply_buf) then
         api.nvim_buf_delete(state.reply_buf, { force = true })
       end
     end,
   })
-  status(state, "connecting")
-  connect()
-  refresh()
+  show()
+  t.refresh()
+end
+
+local function refused(label, key, current)
+  if type(current) == "string" then
+    return current
+  end
+  local message = label .. " thread is open in another Neovim"
+  vim.ui.select({ "Jump there", "Cancel" }, { prompt = message }, function(choice)
+    if choice ~= "Jump there" then
+      return
+    end
+    local ok, jump = pcall(require, "user.agent_note.jump")
+    if ok then
+      jump.run(key)
+    else
+      warn(message)
+    end
+  end)
+  return message
+end
+
+-- Attach an already-bound note. Never creates a session.
+local function open_existing(buf, path, note, adapter, expected)
+  local marker = note.keys[1]
+  if #note.keys ~= 1 or not marker.heading or not marker.key then
+    return nil, "Expected one valid agent task marker under an H2"
+  end
+  if expected and marker.key ~= expected then
+    return nil, "The note's task marker does not match the thread"
+  end
+  local binding, read_error = storage.read(marker.key)
+  if not binding then
+    return nil, read_error
+  end
+  local root, root_error = storage.worktree(binding.worktree)
+  if root ~= binding.worktree then
+    return nil, root_error or "The bound Git worktree changed"
+  end
+  local place, place_error = storage.relocate(marker.key, path)
+  if not place then
+    return nil, place_error
+  end
+  if place == "copy" then
+    return nil, "This note is a copy of another agent note; remove its task marker"
+  end
+  binding.note = path
+  local existing = thread.get(marker.key)
+  if existing then
+    existing.binding.note = path
+  end
+  local selected, adapter_error = adapter, nil
+  if not selected then
+    selected, adapter_error = backends.open(backends.get(binding.backend))
+  end
+  if not selected then
+    return nil, adapter_error
+  end
+  local label = backends.get(binding.backend).label
+  local t, current = thread.ensure(marker.key, binding, selected, {
+    backend = binding.backend,
+    worktree = binding.worktree,
+    note = path,
+    heading = heading_text(buf, marker.heading),
+  })
+  if not t then
+    return nil, refused(label, marker.key, current)
+  end
+  attach(buf, t)
+  return true
+end
+
+function M.resume(buf, key)
+  if not storage.valid_key(key) then
+    return nil, "Invalid task marker"
+  end
+  local path, err = storage.note_path(buf)
+  if not path then
+    return nil, err
+  end
+  if attached[buf] then
+    return attached[buf].key == key or nil, "The note's task marker does not match the thread"
+  end
+  local note = sections(buf)
+  if #note.keys == 0 then
+    return nil, "The note has no task marker to resume"
+  end
+  return open_existing(buf, path, note, nil, key)
+end
+
+local function marked_on_disk(path)
+  local ok, lines = pcall(vim.fn.readfile, path)
+  if not ok then
+    return true
+  end
+  for _, line in ipairs(lines) do
+    if line:match("^<!%-%- agent%-note:") then
+      return true
+    end
+  end
+  return false
 end
 
 function M.open(buf, adapter)
@@ -381,43 +449,35 @@ function M.open(buf, adapter)
   end
   local note = sections(buf)
   if #note.keys > 0 then
-    local marker = note.keys[1]
-    if #note.keys ~= 1 or not marker.heading or not marker.key then
-      return warn("Expected one valid agent task marker under an H2")
+    local ok, open_error = open_existing(buf, path, note, adapter)
+    if not ok then
+      warn(open_error)
     end
-    local binding, read_error = storage.read(marker.key)
-    if not binding then
-      return warn(read_error)
-    end
-    local root, root_error = storage.worktree(binding.worktree)
-    if root ~= binding.worktree then
-      return warn(root_error or "The bound Git worktree changed")
-    end
-    local selected, adapter_error
-    if adapter then
-      selected = adapter
-    else
-      selected, adapter_error = backends.open(backends.get(binding.backend))
-    end
-    if not selected then
-      return warn(adapter_error)
-    end
-    return attach(buf, marker.key, binding, selected)
+    return
   end
   local heading = heading_at(note, api.nvim_win_get_cursor(0)[1])
   if not heading or vim.bo[buf].modified then
     return warn("Save the scratch note and put the cursor under the task's H2")
   end
   local tick = api.nvim_buf_get_changedtick(buf)
+  -- New notes have no key yet, so lock the note path itself while creating.
+  local creating = "note-" .. vim.fn.sha256(path)
   local function unchanged()
     return api.nvim_buf_is_loaded(buf)
       and api.nvim_buf_get_changedtick(buf) == tick
       and storage.note_path(buf) == path
+      and not marked_on_disk(path)
+  end
+  local function finish(message)
+    opening[buf] = nil
+    owner.release(creating)
+    if message then
+      warn(message)
+    end
   end
   local function create(backend)
     if not backend then
-      opening[buf] = nil
-      return
+      return finish()
     end
     local selected, adapter_error
     if adapter then
@@ -426,40 +486,45 @@ function M.open(buf, adapter)
       selected, adapter_error = backends.open(backend)
     end
     if not selected then
-      opening[buf] = nil
-      return warn(adapter_error)
+      return finish(adapter_error)
     end
     vim.ui.input({ prompt = "Git worktree root: ", completion = "dir" }, function(choice)
       if not choice or choice == "" or not unchanged() then
-        opening[buf] = nil
-        return
+        return finish()
       end
       local root, worktree_error = storage.worktree(choice)
       if not root then
+        return finish(worktree_error)
+      end
+      local claimed, current = owner.claim(creating)
+      if not claimed then
         opening[buf] = nil
-        return warn(worktree_error)
+        return warn(
+          type(current) == "string" and current or "This note is being bound in another Neovim"
+        )
+      end
+      if not unchanged() then
+        return finish("The note changed on disk; reload it before binding")
       end
       local key, key_error = storage.new_key()
       if not key then
-        opening[buf] = nil
-        return warn("Cannot create agent task key: " .. tostring(key_error))
+        return finish("Cannot create agent task key: " .. tostring(key_error))
       end
       selected.create(root, function(create_error, binding)
-        opening[buf] = nil
         if create_error then
-          return warn(create_error)
+          return finish(create_error)
         end
         if not unchanged() then
-          return warn("The note changed before its binding could be saved")
+          return finish("The note changed before its binding could be saved")
         end
         if not binding or binding.worktree ~= root or not backend.valid_id(binding.session_id) then
-          return warn(backend.label .. " returned an invalid task binding")
+          return finish(backend.label .. " returned an invalid task binding")
         end
         binding.backend = backend.id
         binding.note = path
         local saved_binding, save_error = storage.write(key, binding)
         if not saved_binding then
-          return warn("Cannot save agent binding: " .. tostring(save_error))
+          return finish("Cannot save agent binding: " .. tostring(save_error))
         end
         api.nvim_buf_set_lines(
           buf,
@@ -472,11 +537,21 @@ function M.open(buf, adapter)
           vim.cmd.update()
         end)
         if not saved or vim.bo[buf].modified then
-          return warn(
+          return finish(
             "Save the note before continuing: " .. tostring(write_error or "write did not complete")
           )
         end
-        attach(buf, key, binding, selected)
+        local t, held = thread.ensure(key, binding, selected, {
+          backend = binding.backend,
+          worktree = root,
+          note = path,
+          heading = heading_text(buf, heading),
+        })
+        finish()
+        if not t then
+          return warn(refused(backend.label, key, held))
+        end
+        attach(buf, t)
       end)
     end)
   end

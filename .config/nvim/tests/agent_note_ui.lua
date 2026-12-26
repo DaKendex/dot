@@ -11,7 +11,7 @@ local function edit(path)
   return vim.api.nvim_get_current_buf()
 end
 
-local sends, creations, unsubscribes, replies = {}, 0, 0, 0
+local sends, creations, unsubscribes, replies, watches = {}, 0, 0, 0, 0
 local finish_send
 local mode = "idle"
 local worktree = assert(vim.uv.fs_realpath(vim.env.AGENT_NOTE_TEST_WORKTREE))
@@ -32,6 +32,7 @@ local fake = {
     })
   end,
   watch = function()
+    watches = watches + 1
     return function()
       unsubscribes = unsubscribes + 1
     end
@@ -105,11 +106,16 @@ end
 mapping("Open agent note request")()
 assert(replies == 0)
 vim.api.nvim_buf_delete(bufnr, {})
-assert(unsubscribes == 1)
+assert(unsubscribes == 0, "Unloading the note must keep the thread observed")
 
 bufnr = edit(note)
 ui.open(bufnr, fake)
 assert(creations == 1 and #sends == 1)
+assert(watches == 1, "Reopening the note must reuse the thread, got " .. watches)
+vim.cmd.split()
+ui.open(bufnr, fake)
+assert(watches == 1)
+vim.cmd.close()
 assert(mapping("Open agent note request"))
 vim.api.nvim_buf_delete(bufnr, {})
 
@@ -129,4 +135,6 @@ vim.api.nvim_buf_set_name(bufnr, vault .. "/renamed.md")
 vim.api.nvim_win_set_cursor(0, { 4, 0 })
 mapping("Send agent note prompt")()
 assert(#sends == 1, "A buffer renamed into the vault sent a prompt")
+require("user.agent_note.thread").close_all()
+assert(unsubscribes == 1, "Leaving Neovim must stop observing the thread")
 print("Agent note editor checks passed")
