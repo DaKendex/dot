@@ -27,22 +27,26 @@ local ok, err = pcall(function()
 
   local note = root .. "/odd 'note' $x.md"
   vim.fn.writefile({ "## Task" }, note)
-  local item = { key = string.rep("f", 32), note = note, worktree = worktree, observation = "closed" }
+  local item =
+    { key = string.rep("f", 32), note = note, worktree = worktree, observation = "closed" }
   local env = { in_tmux = true, tmux_socket = socket, sessions = jump.sessions(socket) }
   local steps = jump.plan(item, env)
   assert(steps[1].op == "cmd" and steps[1].argv[1] == "sesh", vim.inspect(steps))
   jump.execute(steps, item, { tmux_socket = socket })
   local found
-  assert(vim.wait(8000, function()
-    local r = tmux("list-panes", "-a", "-F", "#{session_path}\t#{pane_current_command}")
-    for line in vim.gsplit(r.stdout or "", "\n", { trimempty = true }) do
-      local path, command = line:match("^(.-)\t(.*)$")
-      if path == worktree and command == "nvim" then
-        found = true
+  assert(
+    vim.wait(8000, function()
+      local r = tmux("list-panes", "-a", "-F", "#{session_path}\t#{pane_current_command}")
+      for line in vim.gsplit(r.stdout or "", "\n", { trimempty = true }) do
+        local path, command = line:match("^(.-)\t(.*)$")
+        if path == worktree and command == "nvim" then
+          found = true
+        end
       end
-    end
-    return found
-  end, 100), "No Neovim window appeared in the worktree session")
+      return found
+    end, 100),
+    "No Neovim window appeared in the worktree session"
+  )
   assert(vim.deep_equal(vim.fn.readfile(root .. "/sesh.argv"), { "connect", worktree }))
 end)
 tmux("kill-server")
