@@ -14,7 +14,8 @@ function M.config()
     exclude_dirs = {},
     show_hidden = false,
     silent_chdir = true,
-    scope_chdir = "global",
+    -- Per-tab roots, so each project tab opened by <leader>pp keeps its own cwd
+    scope_chdir = "tab",
   })
 
   -- local opts = { noremap = true, silent = true }

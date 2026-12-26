@@ -28,6 +28,20 @@ return {
   --   }
   -- end,
   keys = {
+    {
+      "<leader>pp",
+      function()
+        require("user.projects").projects()
+      end,
+      desc = "Projects (sesh + zoxide)",
+    },
+    {
+      "<leader>pw",
+      function()
+        require("user.projects").worktrees()
+      end,
+      desc = "Worktrees of current repo",
+    },
     { "<leader>f.", "<cmd>FzfLua resume<cr>", desc = "Resume last command" },
     -- {
     --   "<leader>ff",
