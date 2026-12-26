@@ -20,6 +20,37 @@ end, {
   desc = "Bind or reopen the agent task in this scratch note",
 })
 
+vim.keymap.set("n", "<leader>at", function()
+  require("user.agent_note.views").pick()
+end, { desc = "Agent threads" })
+
+do
+  local stop
+  local group = vim.api.nvim_create_augroup("agent_note_dashboard", { clear = true })
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "SnacksDashboardOpened",
+    callback = function()
+      if stop then
+        stop()
+      end
+      stop = require("user.agent_note.views").watch(function()
+        Snacks.dashboard.update()
+      end)
+    end,
+  })
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "SnacksDashboardClosed",
+    callback = function()
+      if stop then
+        stop()
+        stop = nil
+      end
+    end,
+  })
+end
+
 local set = vim.keymap.set -- for conciseness
 
 ---------------------

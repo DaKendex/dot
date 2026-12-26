@@ -64,6 +64,9 @@ ________            ____  __.                 .___
         sections = {
           { section = "header" },
           { section = "keys", padding = 1, gap = 1 },
+          function()
+            return require("user.agent_note.views").section()
+          end,
           {
             pane = 2,
             icon = icons.kind.File,
